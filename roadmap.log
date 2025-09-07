@@ -1,0 +1,59 @@
+Roadmap app running on http://localhost:3001
+Received POST /api/tasks payload: {
+  id: '008.3',
+  story_id: '008',
+  name: 'Update Message History UI Component',
+  requirements: 'Replace placeholder Message History section with real campaign data display.\n' +
+    '\n' +
+    '**Technical Requirements:**\n' +
+    '1. Fetch campaigns from /api/campaigns endpoint\n' +
+    '2. Display campaign list in table format with columns: Title, Date Sent, Recipients, Status\n' +
+    '3. Add loading states and error handling\n' +
+    '4. Make campaign rows clickable to navigate to campaign details\n' +
+    '5. Show "No campaigns sent yet" when empty\n' +
+    '6. Add proper date formatting and status indicators\n' +
+    '\n' +
+    '**Implementation Details:**\n' +
+    '- Update existing Message History Card in Marketing.jsx\n' +
+    '- Use Mantine Table component for campaign list\n' +
+    '- Add useEffect hook to fetch campaign data\n' +
+    '- Use React Router navigation for campaign details\n' +
+    '- Follow existing component patterns from Customers.jsx\n' +
+    '- Add loading spinner and error states\n' +
+    '- Format dates using consistent date formatting',
+  dependencies: '008.2 - API endpoints must exist',
+  size: 'Small (1 file modified: Marketing.jsx, ~60 lines)',
+  files_to_modify: '1. src/Marketing.jsx - Update Message History section'
+}
+Received POST /api/tasks payload: {
+  id: '008.4',
+  story_id: '008',
+  name: 'Create Campaign Details Page Component',
+  requirements: 'Create dedicated page component for viewing campaign details and recipient list.\n' +
+    '\n' +
+    '**Technical Requirements:**\n' +
+    '1. Create CampaignDetails.jsx component as new page\n' +
+    '2. Fetch campaign data using campaign ID from URL params\n' +
+    '3. Display campaign info: title, message content, sent date, total recipients\n' +
+    '4. Show recipient table with columns: Customer Name, Phone, Delivery Status, Timestamp\n' +
+    '5. Add delivery status indicators (icons/colors for sent/delivered/failed)\n' +
+    '6. Include navigation back to Marketing page\n' +
+    '7. Add loading states and error handling for missing campaigns\n' +
+    '\n' +
+    '**Implementation Details:**\n' +
+    '- Use React Router useParams to get campaign ID\n' +
+    '- Follow existing page component patterns\n' +
+    '- Use Mantine components (Card, Table, Badge, Button)\n' +
+    '- Add proper error handling for 404 campaigns\n' +
+    '- Include LandingPageHeader navigation component\n' +
+    '- Format timestamps consistently\n' +
+    '- Add status badges with appropriate colors',
+  dependencies: '008.2 - API endpoints must exist',
+  size: 'Medium (2 files: new component + route, ~120 lines)',
+  files_to_modify: '1. src/CampaignDetails.jsx - New page component\n' +
+    '2. src/App.jsx - Add route for campaign details'
+}
+Received PUT /api/tasks/:id payload: { status: 'COMPLETED', commit_hash: 'dab372b' }
+Received PUT /api/tasks/:id payload: { status: 'COMPLETED', commit_hash: '96bfddd' }
+Received PUT /api/tasks/:id payload: { status: 'COMPLETED', commit_hash: 'afd066d' }
+Received PUT /api/tasks/:id payload: { status: 'COMPLETED', commit_hash: 'c6f48c7' }

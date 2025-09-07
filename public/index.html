@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AFD Roadmap</title>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .story { border: 1px solid #ddd; margin: 10px 0; padding: 15px; }
+        .task { border-left: 3px solid #007cba; margin: 10px 0; padding: 10px; background: #f9f9f9; }
+        .status { padding: 2px 8px; border-radius: 3px; font-size: 12px; }
+        .NOT_STARTED { background: #ffeaa7; }
+        .IN_PROGRESS { background: #74b9ff; color: white; }
+        .COMPLETED { background: #00b894; color: white; }
+        button { margin: 5px; padding: 5px 10px; }
+        textarea { width: 100%; height: 60px; }
+        input { width: 100%; margin: 5px 0; }
+        .form { background: #f0f0f0; padding: 15px; margin: 10px 0; display: none; }
+        .task-details { font-size: 12px; color: #666; margin: 5px 0; }
+        .accordion { cursor: pointer; background: #e0e0e0; padding: 10px; margin: 5px 0; border: none; width: 100%; text-align: left; }
+        .accordion:hover { background: #d0d0d0; }
+        .accordion.active { background: #c0c0c0; }
+        .panel { display: none; padding: 10px; border-left: 3px solid #007cba; }
+        .story-header { cursor: pointer; }
+        .story-header:hover { background: #f5f5f5; }
+        .story-content { display: none; }
+    </style>
+</head>
+<body>
+    <h1>AFD Roadmap</h1>
+    
+    <button onclick="toggleForm('storyForm')">Add Story</button>
+    <button onclick="toggleForm('taskForm')">Add Task</button>
+    
+    <div id="storyForm" class="form">
+        <h3>Add Story</h3>
+        <input id="storyId" placeholder="Story ID (e.g., 001)">
+        <input id="storyName" placeholder="Story Name">
+        <textarea id="userStory" placeholder="User Story: As a [user], I want [action] so that [benefit]"></textarea>
+        <textarea id="acceptanceCriteria" placeholder="Acceptance Criteria"></textarea>
+        <textarea id="businessRules" placeholder="Business Rules"></textarea>
+        <button onclick="addStory()">Add Story</button>
+    </div>
+
+    <div id="taskForm" class="form">
+        <h3>Add Task</h3>
+        <select id="taskStoryId"></select>
+        <input id="taskName" placeholder="Task Name">
+        <textarea id="taskRequirements" placeholder="Technical Requirements"></textarea>
+        <input id="taskDependencies" placeholder="Dependencies">
+        <input id="taskSize" placeholder="Size (e.g., 2 files)">
+        <textarea id="filesToModify" placeholder="Files to modify (one per line)"></textarea>
+        <textarea id="taskNotes" placeholder="Notes (optional)"></textarea>
+        <button onclick="addTask()">Add Task</button>
+    </div>
+
+    <div id="roadmap"></div>
+
+    <script>
+        let stories = [];
+        let tasks = {};
+
+        async function loadData() {
+            const storiesRes = await fetch('/api/stories');
+            stories = await storiesRes.json();
+            
+            for (const story of stories) {
+                const tasksRes = await fetch(`/api/tasks/${story.id}`);
+                tasks[story.id] = await tasksRes.json();
+            }
+            
+            updateStorySelect();
+            renderRoadmap();
+        }
+
+        function updateStorySelect() {
+            const select = document.getElementById('taskStoryId');
+            select.innerHTML = '<option value="">Select Story</option>';
+            stories.forEach(story => {
+                select.innerHTML += `<option value="${story.id}">[${story.id}] ${story.name}</option>`;
+            });
+        }
+
+        function renderRoadmap() {
+            const roadmap = document.getElementById('roadmap');
+            roadmap.innerHTML = '';
+            
+            stories.forEach(story => {
+                const storyDiv = document.createElement('div');
+                storyDiv.className = 'story';
+                
+                const storyTasks = tasks[story.id] || [];
+                
+                storyDiv.innerHTML = `
+                    <div class="story-header" onclick="toggleStory('${story.id}')">
+                        <h3><span id="story-icon-${story.id}">[+]</span> [${story.id}] ${story.name} <span class="status ${story.status}">${story.status}</span></h3>
+                    </div>
+                    <div id="story-${story.id}" class="story-content">
+                        <p><strong>User Story:</strong> ${story.user_story || 'N/A'}</p>
+                        <p><strong>Acceptance Criteria:</strong></p>
+                        <div>${marked.parse(story.acceptance_criteria || 'N/A')}</div>
+                        <p><strong>Business Rules:</strong></p>
+                        <div>${marked.parse(story.business_rules || 'N/A')}</div>
+                        <button onclick="updateStoryStatus('${story.id}', 'NOT_STARTED')">Not Started</button>
+                        <button onclick="updateStoryStatus('${story.id}', 'IN_PROGRESS')">In Progress</button>
+                        <button onclick="updateStoryStatus('${story.id}', 'COMPLETED')">Completed</button>
+                        
+                        <h4>Tasks:</h4>
+                        ${storyTasks.map(task => `
+                            <button class="accordion" onclick="toggleTask('${task.id}')"><span id="task-icon-${task.id}">[+]</span> [${task.id}] ${task.name} <span class="status ${task.status}">${task.status}</span></button>
+                            <div id="task-${task.id}" class="panel">
+                                <div class="task-details">
+                                    <p><strong>Requirements:</strong></p>
+                                    <div>${marked.parse(task.requirements || 'N/A')}</div>
+                                    <p><strong>Dependencies:</strong> ${task.dependencies || 'None'}</p>
+                                    <p><strong>Size:</strong> ${task.size || 'N/A'}</p>
+                                    <p><strong>Files:</strong></p>
+                                    <div>${marked.parse(task.files_to_modify || 'N/A')}</div>
+                                    <p><strong>Status Tracking:</strong></p>
+                                    <div>${marked.parse(task.status_tracking || 'N/A')}</div>
+                                    <p><strong>Notes:</strong></p>
+                                    <div>${marked.parse(task.notes || 'N/A')}</div>
+                                    <p><strong>Commit:</strong> ${task.commit_hash || 'N/A'}</p>
+                                </div>
+                                <button onclick="updateTaskStatus('${task.id}', 'NOT_STARTED')">Not Started</button>
+                                <button onclick="updateTaskStatus('${task.id}', 'IN_PROGRESS')">In Progress</button>
+                                <button onclick="updateTaskStatus('${task.id}', 'COMPLETED')">Completed</button>
+                                <input placeholder="Commit Hash" onchange="updateTaskCommit('${task.id}', this.value)">
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+                
+                roadmap.appendChild(storyDiv);
+            });
+        }
+
+        async function addStory() {
+            const story = {
+                id: document.getElementById('storyId').value,
+                name: document.getElementById('storyName').value,
+                user_story: document.getElementById('userStory').value,
+                acceptance_criteria: document.getElementById('acceptanceCriteria').value,
+                business_rules: document.getElementById('businessRules').value
+            };
+            
+            await fetch('/api/stories', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(story)
+            });
+            
+            // Clear form
+            document.getElementById('storyId').value = '';
+            document.getElementById('storyName').value = '';
+            document.getElementById('userStory').value = '';
+            document.getElementById('acceptanceCriteria').value = '';
+            document.getElementById('businessRules').value = '';
+            
+            loadData();
+        }
+
+        async function addTask() {
+            const task = {
+                story_id: document.getElementById('taskStoryId').value,
+                name: document.getElementById('taskName').value,
+                requirements: document.getElementById('taskRequirements').value,
+                dependencies: document.getElementById('taskDependencies').value,
+                size: document.getElementById('taskSize').value,
+                files_to_modify: document.getElementById('filesToModify').value,
+                notes: document.getElementById('taskNotes').value
+            };
+            
+            await fetch('/api/tasks', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(task)
+            });
+            
+            // Clear form
+            document.getElementById('taskName').value = '';
+            document.getElementById('taskRequirements').value = '';
+            document.getElementById('taskDependencies').value = '';
+            document.getElementById('taskSize').value = '';
+            document.getElementById('filesToModify').value = '';
+            document.getElementById('taskNotes').value = '';
+            
+            loadData();
+        }
+
+        async function updateStoryStatus(id, status) {
+            await fetch(`/api/stories/${id}/status`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status })
+            });
+            loadData();
+        }
+
+        async function updateTaskStatus(id, status) {
+            await fetch(`/api/tasks/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status })
+            });
+            loadData();
+        }
+
+        async function updateTaskCommit(id, commit_hash) {
+            await fetch(`/api/tasks/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ commit_hash })
+            });
+            loadData();
+        }
+
+        function toggleForm(formId) {
+            const form = document.getElementById(formId);
+            form.style.display = form.style.display === 'none' ? 'block' : 'none';
+        }
+
+        function toggleStory(storyId) {
+            const content = document.getElementById(`story-${storyId}`);
+            const icon = document.getElementById(`story-icon-${storyId}`);
+            if (content.style.display === 'none') {
+                content.style.display = 'block';
+                icon.textContent = '[-]';
+            } else {
+                content.style.display = 'none';
+                icon.textContent = '[+]';
+            }
+        }
+
+        function toggleTask(taskId) {
+            const panel = document.getElementById(`task-${taskId}`);
+            const icon = document.getElementById(`task-icon-${taskId}`);
+            if (panel.style.display === 'none') {
+                panel.style.display = 'block';
+                icon.textContent = '[-]';
+            } else {
+                panel.style.display = 'none';
+                icon.textContent = '[+]';
+            }
+        }
+
+        // Load data on page load
+        loadData();
+    </script>
+</body>
+</html>
