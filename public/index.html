@@ -5,7 +5,15 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <style>
         body { font-family: Arial, sans-serif; margin: 20px; }
+        .epic { border: 2px solid #007cba; margin: 15px 0; padding: 0; background: #f8f9fa; }
+        .epic-header { background: #007cba; color: white; padding: 15px; cursor: pointer; margin: 0; }
+        .epic-header:hover { background: #0056b3; }
+        .epic-content { padding: 15px; display: block; }
+        .epic-content.collapsed { display: none; }
         .story { border: 1px solid #ddd; margin: 10px 0; padding: 15px; }
+        .story.in-epic { margin: 10px 0; border-left: 3px solid #007cba; }
+        .independent-stories { margin-top: 20px; }
+        .independent-stories h2 { color: #666; border-bottom: 2px solid #ddd; padding-bottom: 10px; }
         .task { border-left: 3px solid #007cba; margin: 10px 0; padding: 10px; background: #f9f9f9; }
         .status { padding: 2px 8px; border-radius: 3px; font-size: 12px; }
         .NOT_STARTED { background: #ffeaa7; }
@@ -28,13 +36,26 @@
 <body>
     <h1>AFD Roadmap</h1>
     
+    <button onclick="toggleForm('epicForm')">Add Epic</button>
     <button onclick="toggleForm('storyForm')">Add Story</button>
     <button onclick="toggleForm('taskForm')">Add Task</button>
     
+    <div id="epicForm" class="form">
+        <h3>Add Epic</h3>
+        <input id="epicId" placeholder="Epic ID (e.g., E001)">
+        <input id="epicNumber" type="number" placeholder="Epic Number (e.g., 1)">
+        <input id="epicTitle" placeholder="Epic Title">
+        <textarea id="epicDescription" placeholder="Epic Description"></textarea>
+        <button onclick="addEpic()">Add Epic</button>
+    </div>
+
     <div id="storyForm" class="form">
         <h3>Add Story</h3>
         <input id="storyId" placeholder="Story ID (e.g., 001)">
         <input id="storyName" placeholder="Story Name">
+        <select id="storyEpicId">
+            <option value="">No Epic (Independent Story)</option>
+        </select>
         <textarea id="userStory" placeholder="User Story: As a [user], I want [action] so that [benefit]"></textarea>
         <textarea id="acceptanceCriteria" placeholder="Acceptance Criteria"></textarea>
         <textarea id="businessRules" placeholder="Business Rules"></textarea>
@@ -58,25 +79,39 @@
     <script>
         let stories = [];
         let tasks = {};
+        let epics = [];
 
         async function loadData() {
-            const storiesRes = await fetch('/api/stories');
+            const [storiesRes, epicsRes] = await Promise.all([
+                fetch('/api/stories'),
+                fetch('/api/epics')
+            ]);
+            
             stories = await storiesRes.json();
+            epics = await epicsRes.json();
             
             for (const story of stories) {
                 const tasksRes = await fetch(`/api/tasks/${story.id}`);
                 tasks[story.id] = await tasksRes.json();
             }
             
-            updateStorySelect();
+            updateSelects();
             renderRoadmap();
         }
 
-        function updateStorySelect() {
-            const select = document.getElementById('taskStoryId');
-            select.innerHTML = '<option value="">Select Story</option>';
+        function updateSelects() {
+            // Update story select for tasks
+            const taskStorySelect = document.getElementById('taskStoryId');
+            taskStorySelect.innerHTML = '<option value="">Select Story</option>';
             stories.forEach(story => {
-                select.innerHTML += `<option value="${story.id}">[${story.id}] ${story.name}</option>`;
+                taskStorySelect.innerHTML += `<option value="${story.id}">[${story.id}] ${story.name}</option>`;
+            });
+
+            // Update epic select for stories
+            const storyEpicSelect = document.getElementById('storyEpicId');
+            storyEpicSelect.innerHTML = '<option value="">No Epic (Independent Story)</option>';
+            epics.forEach(epic => {
+                storyEpicSelect.innerHTML += `<option value="${epic.id}">[${epic.number}] ${epic.title}</option>`;
             });
         }
 
@@ -84,42 +119,107 @@
             const roadmap = document.getElementById('roadmap');
             roadmap.innerHTML = '';
             
+            // Group stories by epic
+            const storiesByEpic = {};
+            const independentStories = [];
+            
             stories.forEach(story => {
-                const storyDiv = document.createElement('div');
-                storyDiv.className = 'story';
+                if (story.epic_id) {
+                    if (!storiesByEpic[story.epic_id]) {
+                        storiesByEpic[story.epic_id] = [];
+                    }
+                    storiesByEpic[story.epic_id].push(story);
+                } else {
+                    independentStories.push(story);
+                }
+            });
+            
+            // Render epics with their stories
+            epics.forEach(epic => {
+                const epicStories = storiesByEpic[epic.id] || [];
                 
-                const storyTasks = tasks[story.id] || [];
+                const epicDiv = document.createElement('div');
+                epicDiv.className = 'epic';
                 
-                storyDiv.innerHTML = `
+                epicDiv.innerHTML = `
+                    <div class="epic-header" onclick="toggleEpic('${epic.id}')">
+                        <h2><span id="epic-icon-${epic.id}">[-]</span> Epic ${epic.number}: ${epic.title}</h2>
+                        <p style="margin: 5px 0; opacity: 0.9;">${epic.description || ''}</p>
+                    </div>
+                    <div id="epic-${epic.id}" class="epic-content">
+                        ${epicStories.map(story => renderStory(story, true)).join('')}
+                    </div>
+                `;
+                
+                roadmap.appendChild(epicDiv);
+            });
+            
+            // Render independent stories
+            if (independentStories.length > 0) {
+                const independentDiv = document.createElement('div');
+                independentDiv.className = 'independent-stories';
+                independentDiv.innerHTML = `
+                    <h2>Independent Stories</h2>
+                    ${independentStories.map(story => renderStory(story, false)).join('')}
+                `;
+                roadmap.appendChild(independentDiv);
+            }
+        }
+
+        function renderStory(story, inEpic) {
+            const storyTasks = tasks[story.id] || [];
+            const storyClass = inEpic ? 'story in-epic' : 'story';
+            
+            // Safe string handling for null values
+            const safeString = (str) => str || 'N/A';
+            const safeParse = (str) => {
+                try {
+                    return marked.parse(safeString(str));
+                } catch (e) {
+                    return safeString(str);
+                }
+            };
+            
+            return `
+                <div class="${storyClass}">
                     <div class="story-header" onclick="toggleStory('${story.id}')">
-                        <h3><span id="story-icon-${story.id}">[+]</span> [${story.id}] ${story.name} <span class="status ${story.status}">${story.status}</span></h3>
+                        <h3><span id="story-icon-${story.id}">[+]</span> [${story.id}] ${safeString(story.name)} <span class="status ${story.status || 'NOT_STARTED'}">${story.status || 'NOT_STARTED'}</span></h3>
                     </div>
                     <div id="story-${story.id}" class="story-content">
-                        <p><strong>User Story:</strong> ${story.user_story || 'N/A'}</p>
+                        <p><strong>User Story:</strong> ${safeString(story.user_story)}</p>
                         <p><strong>Acceptance Criteria:</strong></p>
-                        <div>${marked.parse(story.acceptance_criteria || 'N/A')}</div>
+                        <div>${safeParse(story.acceptance_criteria)}</div>
                         <p><strong>Business Rules:</strong></p>
-                        <div>${marked.parse(story.business_rules || 'N/A')}</div>
+                        <div>${safeParse(story.business_rules)}</div>
                         <button onclick="updateStoryStatus('${story.id}', 'NOT_STARTED')">Not Started</button>
                         <button onclick="updateStoryStatus('${story.id}', 'IN_PROGRESS')">In Progress</button>
                         <button onclick="updateStoryStatus('${story.id}', 'COMPLETED')">Completed</button>
                         
                         <h4>Tasks:</h4>
                         ${storyTasks.map(task => `
-                            <button class="accordion" onclick="toggleTask('${task.id}')"><span id="task-icon-${task.id}">[+]</span> [${task.id}] ${task.name} <span class="status ${task.status}">${task.status}</span></button>
+                            <button class="accordion" onclick="toggleTask('${task.id}')"><span id="task-icon-${task.id}">[+]</span> [${task.id}] ${safeString(task.name)} <span class="status ${task.status || 'NOT_STARTED'}">${task.status || 'NOT_STARTED'}</span></button>
                             <div id="task-${task.id}" class="panel">
                                 <div class="task-details">
-                                    <p><strong>Requirements:</strong></p>
-                                    <div>${marked.parse(task.requirements || 'N/A')}</div>
-                                    <p><strong>Dependencies:</strong> ${task.dependencies || 'None'}</p>
-                                    <p><strong>Size:</strong> ${task.size || 'N/A'}</p>
+                                    <p><strong>Requirements:</strong> <button onclick="editTaskRequirements('${task.id}')" style="font-size: 12px;">Edit</button></p>
+                                    <div id="requirements-display-${task.id}" ondblclick="editTaskRequirements('${task.id}')">${safeParse(task.requirements)}</div>
+                                    <div id="requirements-edit-${task.id}" style="display: none;">
+                                        <button onclick="saveTaskRequirements('${task.id}')" style="margin-bottom: 10px;">Save</button>
+                                        <button onclick="cancelEditRequirements('${task.id}')" style="margin-bottom: 10px;">Cancel</button>
+                                        <textarea id="requirements-textarea-${task.id}" style="width: 100%; height: 200px; font-family: monospace;">${task.requirements || ''}</textarea>
+                                        <div style="margin-top: 10px;">
+                                            <button onclick="saveTaskRequirements('${task.id}')">Save</button>
+                                            <button onclick="cancelEditRequirements('${task.id}')">Cancel</button>
+                                        </div>
+                                    </div>
+                                    <p><strong>Dependencies:</strong> ${safeString(task.dependencies)}</p>
+                                    <p><strong>Size:</strong> ${safeString(task.size)}</p>
                                     <p><strong>Files:</strong></p>
-                                    <div>${marked.parse(task.files_to_modify || 'N/A')}</div>
+                                    <div>${safeParse(task.files_to_modify)}</div>
                                     <p><strong>Status Tracking:</strong></p>
-                                    <div>${marked.parse(task.status_tracking || 'N/A')}</div>
+                                    <div>${safeParse(task.status_tracking)}</div>
                                     <p><strong>Notes:</strong></p>
-                                    <div>${marked.parse(task.notes || 'N/A')}</div>
-                                    <p><strong>Commit:</strong> ${task.commit_hash || 'N/A'}</p>
+                                    <div>${safeParse(task.notes)}</div>
+                                    <p><strong>Commit:</strong> ${safeString(task.commit_hash)}</p>
                                 </div>
                                 <button onclick="updateTaskStatus('${task.id}', 'NOT_STARTED')">Not Started</button>
                                 <button onclick="updateTaskStatus('${task.id}', 'IN_PROGRESS')">In Progress</button>
@@ -128,16 +228,38 @@
                             </div>
                         `).join('')}
                     </div>
-                `;
-                
-                roadmap.appendChild(storyDiv);
+                </div>
+            `;
+        }
+
+        async function addEpic() {
+            const epic = {
+                id: document.getElementById('epicId').value,
+                number: parseInt(document.getElementById('epicNumber').value),
+                title: document.getElementById('epicTitle').value,
+                description: document.getElementById('epicDescription').value
+            };
+            
+            await fetch('/api/epics', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(epic)
             });
+            
+            // Clear form
+            document.getElementById('epicId').value = '';
+            document.getElementById('epicNumber').value = '';
+            document.getElementById('epicTitle').value = '';
+            document.getElementById('epicDescription').value = '';
+            
+            loadData();
         }
 
         async function addStory() {
             const story = {
                 id: document.getElementById('storyId').value,
                 name: document.getElementById('storyName').value,
+                epic_id: document.getElementById('storyEpicId').value || null,
                 user_story: document.getElementById('userStory').value,
                 acceptance_criteria: document.getElementById('acceptanceCriteria').value,
                 business_rules: document.getElementById('businessRules').value
@@ -152,6 +274,7 @@
             // Clear form
             document.getElementById('storyId').value = '';
             document.getElementById('storyName').value = '';
+            document.getElementById('storyEpicId').value = '';
             document.getElementById('userStory').value = '';
             document.getElementById('acceptanceCriteria').value = '';
             document.getElementById('businessRules').value = '';
@@ -219,6 +342,19 @@
             form.style.display = form.style.display === 'none' ? 'block' : 'none';
         }
 
+        function toggleEpic(epicId) {
+            const content = document.getElementById(`epic-${epicId}`);
+            const icon = document.getElementById(`epic-icon-${epicId}`);
+            
+            if (content.classList.contains('collapsed')) {
+                content.classList.remove('collapsed');
+                icon.textContent = '[-]';
+            } else {
+                content.classList.add('collapsed');
+                icon.textContent = '[+]';
+            }
+        }
+
         function toggleStory(storyId) {
             const content = document.getElementById(`story-${storyId}`);
             const icon = document.getElementById(`story-icon-${storyId}`);
@@ -240,6 +376,32 @@
             } else {
                 panel.style.display = 'none';
                 icon.textContent = '[+]';
+            }
+        }
+
+        function editTaskRequirements(taskId) {
+            document.getElementById(`requirements-display-${taskId}`).style.display = 'none';
+            document.getElementById(`requirements-edit-${taskId}`).style.display = 'block';
+        }
+
+        function cancelEditRequirements(taskId) {
+            document.getElementById(`requirements-display-${taskId}`).style.display = 'block';
+            document.getElementById(`requirements-edit-${taskId}`).style.display = 'none';
+        }
+
+        async function saveTaskRequirements(taskId) {
+            const newRequirements = document.getElementById(`requirements-textarea-${taskId}`).value;
+            
+            try {
+                await fetch(`/api/tasks/${taskId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ requirements: newRequirements })
+                });
+                loadData();
+            } catch (error) {
+                console.error('Error updating requirements:', error);
+                alert('Failed to save requirements');
             }
         }
 

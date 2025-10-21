@@ -10,6 +10,15 @@ const db = new sqlite3.Database('roadmap.db');
 
 // Create tables
 db.serialize(() => {
+  // Create epics table
+  db.run(`CREATE TABLE IF NOT EXISTS epics (
+    id TEXT PRIMARY KEY,
+    number INTEGER UNIQUE,
+    title TEXT NOT NULL,
+    description TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )`);
+
   db.run(`CREATE TABLE IF NOT EXISTS stories (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -17,7 +26,9 @@ db.serialize(() => {
     user_story TEXT,
     acceptance_criteria TEXT,
     business_rules TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    epic_id TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (epic_id) REFERENCES epics (id)
   )`);
 
   db.run(`CREATE TABLE IF NOT EXISTS tasks (
@@ -61,14 +72,42 @@ db.serialize(() => {
       console.error('Priority migration error:', err.message);
     }
   });
+
+  // Add epic_id to stories (migration)
+  db.run(`ALTER TABLE stories ADD COLUMN epic_id TEXT`, (err) => {
+    if (err && !err.message.includes('duplicate column name')) {
+      console.error('Epic migration error:', err.message);
+    }
+  });
 });
 
 app.use(express.json());
 app.use(express.static('public'));
 
 // API Routes
+
+// Epic endpoints
+app.get('/api/epics', (req, res) => {
+  db.all('SELECT * FROM epics ORDER BY number', (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json(rows);
+  });
+});
+
+app.post('/api/epics', (req, res) => {
+  const { id, number, title, description } = req.body;
+  db.run('INSERT INTO epics (id, number, title, description) VALUES (?, ?, ?, ?)', 
+    [id, number, title, description], function(err) {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json({ id, number, title, description });
+  });
+});
+
 app.get('/api/stories', (req, res) => {
-  db.all('SELECT * FROM stories ORDER BY id', (err, rows) => {
+  db.all(`SELECT s.*, e.title as epic_title, e.number as epic_number 
+          FROM stories s 
+          LEFT JOIN epics e ON s.epic_id = e.id 
+          ORDER BY s.id`, (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
     res.json(rows);
   });
@@ -82,7 +121,7 @@ app.get('/api/tasks/:storyId', (req, res) => {
 });
 
 app.post('/api/stories', (req, res) => {
-  const { name, user_story, acceptance_criteria, business_rules } = req.body;
+  const { name, user_story, acceptance_criteria, business_rules, epic_id } = req.body;
   
   // Get next available ID
   db.get('SELECT id FROM stories ORDER BY CAST(id AS INTEGER) DESC LIMIT 1', (err, row) => {
@@ -91,8 +130,8 @@ app.post('/api/stories', (req, res) => {
     const nextId = row ? String(parseInt(row.id) + 1).padStart(3, '0') : '001';
     
     db.run(
-      'INSERT INTO stories (id, name, user_story, acceptance_criteria, business_rules) VALUES (?, ?, ?, ?, ?)',
-      [nextId, name, user_story, acceptance_criteria, business_rules],
+      'INSERT INTO stories (id, name, user_story, acceptance_criteria, business_rules, epic_id) VALUES (?, ?, ?, ?, ?, ?)',
+      [nextId, name, user_story, acceptance_criteria, business_rules, epic_id || null],
       function(err) {
         if (err) return res.status(500).json({ error: err.message });
         res.json({ id: nextId });
@@ -169,10 +208,40 @@ app.put('/api/stories/:id/status', (req, res) => {
 });
 
 app.put('/api/stories/:id', (req, res) => {
-  const { name, user_story, acceptance_criteria, business_rules } = req.body;
+  const { name, user_story, acceptance_criteria, business_rules, epic_id } = req.body;
   db.run(
-    'UPDATE stories SET name = ?, user_story = ?, acceptance_criteria = ?, business_rules = ? WHERE id = ?',
-    [name, user_story, acceptance_criteria, business_rules, req.params.id],
+    'UPDATE stories SET name = ?, user_story = ?, acceptance_criteria = ?, business_rules = ?, epic_id = ? WHERE id = ?',
+    [name, user_story, acceptance_criteria, business_rules, epic_id, req.params.id],
+    function(err) {
+      if (err) return res.status(500).json({ error: err.message });
+      if (this.changes === 0) return res.status(404).json({ error: 'Story not found' });
+      res.json({ success: true, rowsAffected: this.changes });
+    }
+  );
+});
+
+app.patch('/api/stories/:id', (req, res) => {
+  const { name, user_story, acceptance_criteria, business_rules, epic_id } = req.body;
+  
+  // Build dynamic update query for only provided fields
+  const updates = [];
+  const values = [];
+  
+  if (name !== undefined) { updates.push('name = ?'); values.push(name); }
+  if (user_story !== undefined) { updates.push('user_story = ?'); values.push(user_story); }
+  if (acceptance_criteria !== undefined) { updates.push('acceptance_criteria = ?'); values.push(acceptance_criteria); }
+  if (business_rules !== undefined) { updates.push('business_rules = ?'); values.push(business_rules); }
+  if (epic_id !== undefined) { updates.push('epic_id = ?'); values.push(epic_id); }
+  
+  if (updates.length === 0) {
+    return res.status(400).json({ error: 'No fields to update' });
+  }
+  
+  values.push(req.params.id);
+  
+  db.run(
+    `UPDATE stories SET ${updates.join(', ')} WHERE id = ?`,
+    values,
     function(err) {
       if (err) return res.status(500).json({ error: err.message });
       if (this.changes === 0) return res.status(404).json({ error: 'Story not found' });
@@ -182,20 +251,45 @@ app.put('/api/stories/:id', (req, res) => {
 });
 
 app.put('/api/tasks/:id', (req, res) => {
-  const { status, commit_hash, status_tracking, notes } = req.body;
+  const { name, requirements, dependencies, size, files_to_modify, status, commit_hash, status_tracking, notes } = req.body;
   
   // Log the received payload for debugging
   console.log('Received PUT /api/tasks/:id payload:', req.body);
   
+  // Build dynamic update query for only provided fields
+  const updates = [];
+  const values = [];
+  
+  if (name !== undefined) { updates.push('name = ?'); values.push(name); }
+  if (requirements !== undefined) { updates.push('requirements = ?'); values.push(requirements); }
+  if (dependencies !== undefined) { updates.push('dependencies = ?'); values.push(dependencies); }
+  if (size !== undefined) { updates.push('size = ?'); values.push(size); }
+  if (files_to_modify !== undefined) { updates.push('files_to_modify = ?'); values.push(files_to_modify); }
+  if (status !== undefined) { updates.push('status = ?'); values.push(status); }
+  if (commit_hash !== undefined) { updates.push('commit_hash = ?'); values.push(commit_hash); }
+  if (status_tracking !== undefined) { updates.push('status_tracking = ?'); values.push(status_tracking); }
+  if (notes !== undefined) { updates.push('notes = ?'); values.push(notes); }
+  
+  if (updates.length === 0) {
+    return res.status(400).json({ error: 'No fields to update' });
+  }
+  
+  values.push(req.params.id);
+  
   db.run(
-    'UPDATE tasks SET status = ?, commit_hash = ?, status_tracking = ?, notes = ? WHERE id = ?',
-    [status, commit_hash, status_tracking, notes, req.params.id],
+    `UPDATE tasks SET ${updates.join(', ')} WHERE id = ?`,
+    values,
     function(err) {
       if (err) {
         console.error('Database error:', err.message);
         return res.status(500).json({ 
           error: err.message,
           expectedPayload: {
+            name: "string (optional)",
+            requirements: "string (optional)",
+            dependencies: "string (optional)",
+            size: "string (optional)",
+            files_to_modify: "string (optional)",
             status: "string (optional)",
             commit_hash: "string (optional)", 
             status_tracking: "string (optional)",
